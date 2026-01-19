@@ -1,6 +1,6 @@
 import pytest
 import torch
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 aurora = None
 Batch = None
@@ -28,9 +28,9 @@ def make_dummy_batch(H=8, W=8, T=2, L=3):
         "q": torch.rand(1, T, L, H, W),
     }
     meta = Metadata(
-        lat=torch.linspace(-2.0, -1.0, H),
+        lat=torch.linspace(2.0, 1.0, H),
         lon=torch.linspace(28.8, 30.9, W),
-        time=tuple([torch.tensor(0), torch.tensor(1)]),
+        time=(datetime(2020, 1, 1), datetime(2020, 1, 1, 6)),
         atmos_levels=tuple([50, 100, 150]),
         rollout_step=0,
     )

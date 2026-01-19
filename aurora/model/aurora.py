@@ -11,7 +11,7 @@ import torch
 import torch.nn as nn
 try:
     from huggingface_hub import hf_hub_download
-except Exception:
+except ImportError:
     hf_hub_download = None
 from torch.distributed.algorithms._checkpoint.checkpoint_wrapper import (
     apply_activation_checkpointing,
@@ -84,7 +84,6 @@ class Aurora(torch.nn.Module):
         lora_steps: int = 40,
         lora_mode: LoRAMode = "single",
         surf_stats: Optional[dict[str, tuple[float, float]]] = None,
-        autocast: bool = False,
         bf16_mode: bool = False,
         level_condition: Optional[tuple[int | float, ...]] = None,
         dynamic_vars: bool = False,
@@ -254,13 +253,6 @@ class Aurora(torch.nn.Module):
             separate_perceiver=separate_perceiver,
             modulation_heads=modulation_heads,
         )
-
-        if autocast and not bf16_mode:
-            warnings.warn(
-                "The argument `autocast` no longer does anything due to limited utility. "
-                "Consider instead using `bf16_mode`.",
-                stacklevel=2,
-            )
 
         self.bf16_mode = bf16_mode
 

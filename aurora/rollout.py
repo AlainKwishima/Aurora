@@ -25,13 +25,13 @@ def rollout(model: Aurora, batch: Batch, steps: int) -> Generator[Batch, None, N
     # We will need to concatenate data, so ensure that everything is already of the right form.
     batch = model.batch_transform_hook(batch)  # This might modify the available variables.
     # Use an arbitary parameter of the model to derive the data type and device.
-    p = next(model.parameters())
+    p: torch.nn.Parameter = next(model.parameters())
     batch = batch.type(p.dtype)
     batch = batch.crop(model.patch_size)
     batch = batch.to(p.device)
 
     for _ in range(steps):
-        pred = model.forward(batch)
+        pred: Batch = model.forward(batch)
 
         yield pred
 
