@@ -292,7 +292,7 @@ class Aurora(torch.nn.Module):
         B, T = next(iter(batch.surf_vars.values())).shape[:2]
         batch = dataclasses.replace(
             batch,
-            static_vars={k: v[None, None].repeat(B, T, 1, 1) for k, v in batch.static_vars.items()},
+            static_vars={k: v.expand(B, T, *v.shape) for k, v in batch.static_vars.items()},
         )
 
         # Apply some transformations before feeding `batch` to the encoder. We'll later want to

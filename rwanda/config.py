@@ -27,7 +27,7 @@ class RwandaConfig:
         'native_resolution': 0.25,      # ERA5 native resolution
         'target_resolution': 0.1,       # Target resolution (~11km)
         'lat_points': 18,               # Number of latitude points
-        'lon_points': 21,               # Number of longitude points
+        'lon_points': 22,               # Number of longitude points
         'patch_size': 2,                # Optimized for small area
         'overlap': 0.1                  # Grid overlap for stability
     }
@@ -49,9 +49,7 @@ class RwandaConfig:
         
         'static_vars': (
             'lsm',      # Land-sea mask
-            'z',        # Geopotential - crucial for Rwanda's terrain
             'slt',      # Soil type
-            'sdfor',    # Std dev of filtered orography
             'cvl',      # Low vegetation cover
             'cvh',      # High vegetation cover
             'al',       # Albedo - important for energy balance
@@ -61,16 +59,11 @@ class RwandaConfig:
         ),
         
         'atmos_vars': (
-            'z',        # Geopotential height
             'u',        # U-component wind
             'v',        # V-component wind
             't',        # Temperature
             'q',        # Specific humidity
             'w',        # Vertical velocity - convection
-            'vo',       # Vorticity - atmospheric dynamics
-            'pv',       # Potential vorticity
-            'd',        # Divergence
-            'r',        # Relative humidity
         )
     }
     
@@ -166,7 +159,7 @@ class RwandaConfig:
         'test_start': '2024-01-01',         # Test period start
         'test_end': '2024-12-31',           # Test period end
         'time_step_hours': 3,               # Temporal resolution
-        'sequence_length': 8,               # Input sequence length
+        'sequence_length': 4,               # Input sequence length
         'prediction_horizon': 24,           # Prediction horizon (8 steps)
         
         # Data quality control
@@ -271,16 +264,17 @@ class RwandaConfig:
             'Kigali': {'lat': -1.95, 'lon': 30.06}
         },
         
-        # Key meteorological stations
+        # Key meteorological stations and Airports
         'stations': {
-            'Kigali_Airport': {'lat': -1.9667, 'lon': 30.1394, 'elevation': 1491},
-            'Butare': {'lat': -2.6019, 'lon': 29.7397, 'elevation': 1768},
-            'Ruhengeri': {'lat': -1.4986, 'lon': 29.6336, 'elevation': 1850},
-            'Gisenyi': {'lat': -1.7025, 'lon': 29.2569, 'elevation': 1542},
-            'Kibungo': {'lat': -2.1539, 'lon': 30.5444, 'elevation': 1245},
-            'Byumba': {'lat': -1.5761, 'lon': 30.0686, 'elevation': 2240},
-            'Gikongoro': {'lat': -2.4178, 'lon': 29.6847, 'elevation': 2135},
-            'Kamembe': {'lat': -2.4606, 'lon': 28.9081, 'elevation': 1554}
+            'Kigali_International_Airport': {'lat': -1.963, 'lon': 30.135, 'elevation': 1491, 'icao': 'HRYR', 'type': 'airport'},
+            'Kamembe_Airport': {'lat': -2.461, 'lon': 28.907, 'elevation': 1591, 'icao': 'HRZA', 'type': 'airport'},
+            'Gisenyi_Airport': {'lat': -1.678, 'lon': 29.261, 'elevation': 1554, 'icao': 'HRYG', 'type': 'airport'},
+            'Butare_Airport': {'lat': -2.598, 'lon': 29.734, 'elevation': 1768, 'icao': 'HRYB', 'type': 'airport'},
+            'Ruhengeri_Airport': {'lat': -1.503, 'lon': 29.635, 'elevation': 1850, 'icao': 'HRYU', 'type': 'airport'},
+            'Bugesera_International_Airport': {'lat': -2.138, 'lon': 30.139, 'elevation': 1400, 'icao': 'N/A', 'type': 'airport'},
+            'Kibungo': {'lat': -2.1539, 'lon': 30.5444, 'elevation': 1245, 'type': 'station'},
+            'Byumba': {'lat': -1.5761, 'lon': 30.0686, 'elevation': 2240, 'type': 'station'},
+            'Gikongoro': {'lat': -2.4178, 'lon': 29.6847, 'elevation': 2135, 'type': 'station'}
         },
         
         # Seasonal patterns
@@ -349,13 +343,13 @@ class RwandaConfig:
     
     # =================== PATHS AND DIRECTORIES ===================
     PATHS = {
-        'data_root': '/kaggle/input',
-        'output_root': '/kaggle/working',
-        'checkpoints': '/kaggle/working/checkpoints',
-        'logs': '/kaggle/working/logs',
-        'results': '/kaggle/working/results',
-        'cache': '/kaggle/working/cache',
-        'temp': '/kaggle/tmp'
+        'data_root': './kaggle/input',
+        'output_root': './kaggle/working',
+        'checkpoints': './kaggle/working/checkpoints',
+        'logs': './kaggle/working/logs',
+        'results': './kaggle/working/results',
+        'cache': './kaggle/working/cache',
+        'temp': './kaggle/tmp'
     }
     
     @classmethod

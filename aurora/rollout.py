@@ -1,14 +1,14 @@
 """Copyright (c) Microsoft Corporation. Licensed under the MIT license."""
 
 import dataclasses
-from typing import Generator
+from typing import Generator, List
 
 import torch
 
 from aurora.batch import Batch
 from aurora.model.aurora import Aurora
 
-__all__ = ["rollout"]
+__all__ = ["rollout", "ensemble_rollout"]
 
 
 def rollout(model: Aurora, batch: Batch, steps: int) -> Generator[Batch, None, None]:
@@ -47,3 +47,45 @@ def rollout(model: Aurora, batch: Batch, steps: int) -> Generator[Batch, None, N
                 for k, v in pred.atmos_vars.items()
             },
         )
+
+
+def ensemble_rollout(
+    model: Aurora,
+    batch: Batch,
+    steps: int,
+    n: int = 5,
+    noise_std: float = 0.01,
+) -> Generator[List[Batch], None, None]:
+    """Perform an ensemble roll-out to estimate forecast uncertainty.
+
+    Args:
+        model (:class:`aurora.model.aurora.Aurora`): The model to roll out.
+        batch (:class:`aurora.batch.Batch`): The batch to start the roll-out from.
+        steps (int): The number of roll-out steps.
+        n (int, optional): Number of ensemble members. Defaults to 5.
+        noise_std (float, optional): Standard deviation of Gaussian noise added to the
+            initial condition for each ensemble member. Defaults to 0.01.
+
+    Yields:
+        list[:class:`aurora.batch.Batch`]: The predictions of all ensemble members after every step.
+    """
+    # Initialize ensemble members with slight noise.
+    members = []
+    for _ in range(n):
+        # Deep copy batch by creating a new one with noisy data.
+        noisy_surf = {
+            k: v + torch.randn_like(v) * noise_std for k, v in batch.surf_vars.items()
+        }
+        noisy_atmos = {
+            k: v + torch.randn_like(v) * noise_std for k, v in batch.atmos_vars.items()
+        }
+        member_batch = Batch(
+            surf_vars=noisy_surf,
+            static_vars=batch.static_vars,
+            atmos_vars=noisy_atmos,
+            metadata=batch.metadata,
+        )
+        members.append(rollout(model, member_batch, steps))
+
+    for _ in range(steps):
+        yield [next(m) for m in members]
