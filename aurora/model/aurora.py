@@ -34,6 +34,7 @@ __all__ = [
     "AuroraSmallPretrained",
     "AuroraSmall",
     "Aurora12hPretrained",
+    "Aurora10h",
     "AuroraHighRes",
     "AuroraAirPollution",
     "AuroraWave",
@@ -260,15 +261,17 @@ class Aurora(torch.nn.Module):
             # We run the backbone in pure BF16.
             self.backbone.to(torch.bfloat16)
 
-    def forward(self, batch: Batch) -> Batch:
+    def forward(self, batch: Batch, lead_time: Optional[timedelta] = None) -> Batch:
         """Forward pass.
 
         Args:
             batch (:class:`Batch`): Batch to run the model on.
+            lead_time (timedelta, optional): Lead time. Defaults to `self.timestep`.
 
         Returns:
             :class:`Batch`: Prediction for the batch.
         """
+        lead_time = lead_time or self.timestep
         batch = self.batch_transform_hook(batch)
 
         # Get the first parameter. We'll derive the data type and device from this parameter.
@@ -319,7 +322,7 @@ class Aurora(torch.nn.Module):
         # The encoder is always just run.
         x = self.encoder(
             transformed_batch,
-            lead_time=self.timestep,
+            lead_time=lead_time,
         )
 
         # In BF16 mode, the backbone is run in pure BF16.
@@ -327,7 +330,7 @@ class Aurora(torch.nn.Module):
             x = x.to(torch.bfloat16)
         x = self.backbone(
             x,
-            lead_time=self.timestep,
+            lead_time=lead_time,
             patch_res=patch_res,
             rollout_step=batch.metadata.rollout_step,
         )
@@ -350,7 +353,7 @@ class Aurora(torch.nn.Module):
             pred = self.decoder(
                 x,
                 batch,
-                lead_time=self.timestep,
+                lead_time=lead_time,
                 patch_res=patch_res,
             )
         if self.bf16_mode:
@@ -591,6 +594,23 @@ class AuroraSmallPretrained(Aurora):
 
 
 AuroraSmall = AuroraSmallPretrained  #: Alias for backwards compatibility
+
+
+class Aurora10h(Aurora):
+    """Version of Aurora with time step 10 hours."""
+
+    def __init__(
+        self,
+        *,
+        timestep: timedelta = timedelta(hours=10),
+        use_lora: bool = False,
+        **kw_args,
+    ) -> None:
+        super().__init__(
+            timestep=timestep,
+            use_lora=use_lora,
+            **kw_args,
+        )
 
 
 class Aurora12hPretrained(Aurora):

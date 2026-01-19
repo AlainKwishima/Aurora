@@ -3,6 +3,7 @@
 from aurora.batch import Batch, Metadata
 from aurora.model.aurora import (
     Aurora,
+    Aurora10h,
     Aurora12hPretrained,
     AuroraAirPollution,
     AuroraHighRes,
@@ -20,6 +21,7 @@ __all__ = [
     "AuroraSmallPretrained",
     "AuroraSmall",
     "Aurora12hPretrained",
+    "Aurora10h",
     "AuroraHighRes",
     "AuroraAirPollution",
     "AuroraWave",
