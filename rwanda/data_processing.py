@@ -92,12 +92,12 @@ class MemoryEfficientDataProcessor:
                 daily_cycle = 5 * np.sin(2 * np.pi * times.hour / 24)
                 seasonal_cycle = 3 * np.sin(2 * np.pi * times.dayofyear / 365)
                 noise = np.random.normal(0, 1, (len(times), len(lats), len(lons)))
-                data = base_temp[None, :, :] + daily_cycle[:, None, None] + seasonal_cycle[:, None, None] + noise
+                data = base_temp[None, :, :] + daily_cycle.to_numpy()[:, None, None] + seasonal_cycle.to_numpy()[:, None, None] + noise
                 
             elif var == 'tp':  # Precipitation
                 # Seasonal precipitation pattern for Rwanda
                 seasonal_precip = np.where(
-                    (times.month.isin([3, 4, 5, 10, 11])), 
+                    (times.month.isin([3, 4, 5, 10, 11]))[:, None, None],
                     np.random.exponential(2.0, (len(times), len(lats), len(lons))),
                     np.random.exponential(0.3, (len(times), len(lats), len(lons)))
                 )

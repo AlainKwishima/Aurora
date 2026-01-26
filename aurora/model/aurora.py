@@ -11,7 +11,7 @@ import torch
 import torch.nn as nn
 try:
     from huggingface_hub import hf_hub_download
-except Exception:
+except ImportError:
     hf_hub_download = None
 from torch.distributed.algorithms._checkpoint.checkpoint_wrapper import (
     apply_activation_checkpointing,
@@ -34,6 +34,7 @@ __all__ = [
     "AuroraSmallPretrained",
     "AuroraSmall",
     "Aurora12hPretrained",
+    "Aurora10h",
     "AuroraHighRes",
     "AuroraAirPollution",
     "AuroraWave",
@@ -268,15 +269,17 @@ class Aurora(torch.nn.Module):
             # We run the backbone in pure BF16.
             self.backbone.to(torch.bfloat16)
 
-    def forward(self, batch: Batch) -> Batch:
+    def forward(self, batch: Batch, lead_time: Optional[timedelta] = None) -> Batch:
         """Forward pass.
 
         Args:
             batch (:class:`Batch`): Batch to run the model on.
+            lead_time (timedelta, optional): Lead time. Defaults to `self.timestep`.
 
         Returns:
             :class:`Batch`: Prediction for the batch.
         """
+        lead_time = lead_time or self.timestep
         batch = self.batch_transform_hook(batch)
 
         # Get the first parameter. We'll derive the data type and device from this parameter.
@@ -297,7 +300,7 @@ class Aurora(torch.nn.Module):
         B, T = next(iter(batch.surf_vars.values())).shape[:2]
         batch = dataclasses.replace(
             batch,
-            static_vars={k: v[None, None].repeat(B, T, 1, 1) for k, v in batch.static_vars.items()},
+            static_vars={k: v.expand(B, T, *v.shape) for k, v in batch.static_vars.items()},
         )
 
         # Apply some transformations before feeding `batch` to the encoder. We'll later want to
@@ -327,7 +330,7 @@ class Aurora(torch.nn.Module):
         # The encoder is always just run.
         x = self.encoder(
             transformed_batch,
-            lead_time=self.timestep,
+            lead_time=lead_time,
         )
 
         # In BF16 mode, the backbone is run in pure BF16.
@@ -335,7 +338,7 @@ class Aurora(torch.nn.Module):
             x = x.to(torch.bfloat16)
         x = self.backbone(
             x,
-            lead_time=self.timestep,
+            lead_time=lead_time,
             patch_res=patch_res,
             rollout_step=batch.metadata.rollout_step,
         )
@@ -358,7 +361,7 @@ class Aurora(torch.nn.Module):
             pred = self.decoder(
                 x,
                 batch,
-                lead_time=self.timestep,
+                lead_time=lead_time,
                 patch_res=patch_res,
             )
         if self.bf16_mode:
@@ -599,6 +602,23 @@ class AuroraSmallPretrained(Aurora):
 
 
 AuroraSmall = AuroraSmallPretrained  #: Alias for backwards compatibility
+
+
+class Aurora10h(Aurora):
+    """Version of Aurora with time step 10 hours."""
+
+    def __init__(
+        self,
+        *,
+        timestep: timedelta = timedelta(hours=10),
+        use_lora: bool = False,
+        **kw_args,
+    ) -> None:
+        super().__init__(
+            timestep=timestep,
+            use_lora=use_lora,
+            **kw_args,
+        )
 
 
 class Aurora12hPretrained(Aurora):
@@ -930,3 +950,61 @@ class AuroraWave(Aurora):
                 del pred.surf_vars[f"{name}_density"]
 
         return pred
+
+class AuroraEnsemble(torch.nn.Module):
+    """Ensemble of Aurora models for improved predictions and uncertainty estimation."""
+
+    def __init__(self, models: list[Aurora], weights: Optional[list[float]] = None):
+        """Initialise.
+
+        Args:
+            models (list[:class:`Aurora`]): List of Aurora model instances.
+            weights (list[float], optional): Weights for combining model outputs.
+                Defaults to equal weights.
+        """
+        super().__init__()
+        self.models = torch.nn.ModuleList(models)
+        self.weights = torch.nn.Parameter(
+            torch.tensor(weights or [1.0 / len(models)] * len(models), dtype=torch.float32),
+            requires_grad=False
+        )
+
+    def forward(self, batch: Batch, lead_time: Optional[timedelta] = None) -> Batch:
+        """Forward pass through the ensemble.
+
+        Args:
+            batch (:class:`Batch`): Batch to run the model on.
+            lead_time (timedelta, optional): Lead time.
+
+        Returns:
+            :class:`Batch`: Ensemble-averaged prediction.
+        """
+        outputs = [model(batch, lead_time=lead_time) for model in self.models]
+
+        # Use the first output as a template for the combined batch.
+        combined = outputs[0]
+
+        # Determine device safely
+        if combined.surf_vars:
+            device = next(iter(combined.surf_vars.values())).device
+        elif combined.atmos_vars:
+            device = next(iter(combined.atmos_vars.values())).device
+        else:
+            # Fallback if no variables are present
+            return combined
+
+        weights = self.weights.to(device)
+
+        # Weighted average for surface variables.
+        for name in combined.surf_vars:
+            combined.surf_vars[name] = sum(
+                w * out.surf_vars[name] for w, out in zip(weights, outputs)
+            )
+
+        # Weighted average for atmospheric variables.
+        for name in combined.atmos_vars:
+            combined.atmos_vars[name] = sum(
+                w * out.atmos_vars[name] for w, out in zip(weights, outputs)
+            )
+
+        return combined

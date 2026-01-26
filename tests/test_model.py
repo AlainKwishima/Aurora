@@ -12,7 +12,7 @@ import torch.distributed as dist
 
 from tests.conftest import SavedBatch
 
-from aurora import Aurora, AuroraSmallPretrained, Batch
+from aurora import Aurora, Aurora10h, AuroraSmallPretrained, Batch, Metadata
 
 
 @pytest.fixture(scope="session")
@@ -203,3 +203,36 @@ def test_aurora_small_flags(test_input_output: tuple[Batch, SavedBatch]) -> None
                     pred2.atmos_vars[k],
                     rtol=5e-2,
                 )
+
+def test_aurora_10h_lead_time() -> None:
+    from datetime import datetime, timedelta
+    H, W = 16, 16
+    batch = Batch(
+        surf_vars={k: torch.randn(1, 2, H, W) for k in ("2t", "10u", "10v", "msl")},
+        static_vars={k: torch.randn(H, W) for k in ("lsm", "z", "slt")},
+        atmos_vars={k: torch.randn(1, 2, 4, H, W) for k in ("z", "u", "v", "t", "q")},
+        metadata=Metadata(
+            lat=torch.linspace(2.0, 1.0, H),
+            lon=torch.linspace(28.8, 30.9, W),
+            time=(datetime(2020, 1, 1, 12, 0),),
+            atmos_levels=(100, 250, 500, 850),
+        ),
+    )
+    model = AuroraSmallPretrained(use_lora=False)
+
+    # Predict with 10-hour lead time
+    ten_hours = timedelta(hours=10)
+    with torch.inference_mode():
+        prediction = model.forward(batch, lead_time=ten_hours)
+
+    # Verify metadata time update
+    original_time = batch.metadata.time[0]
+    predicted_time = prediction.metadata.time[0]
+    assert predicted_time == original_time + ten_hours
+
+    # Verify model initialization with 10h timestep
+    model_10h = Aurora10h(use_lora=False)
+    assert model_10h.timestep == timedelta(hours=10)
+    with torch.inference_mode():
+        prediction_10h = model_10h.forward(batch)
+    assert prediction_10h.metadata.time[0] == original_time + ten_hours

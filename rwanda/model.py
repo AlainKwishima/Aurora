@@ -39,63 +39,28 @@ from .config import RwandaConfig
 
 class RwandaSpecificNormalization(nn.Module):
     """
-    Rwanda-specific normalization layer accounting for local climate patterns
+    Rwanda-specific normalization layer accounting for local climate patterns.
+    Currently implements instance normalization for robustness across regions.
     """
-    
-    def __init__(self, num_features: int, config: RwandaConfig):
+    def __init__(self, config: RwandaConfig):
         super().__init__()
         self.config = config
-        self.num_features = num_features
-        
-        # Learnable parameters for Rwanda-specific normalization
-        self.elevation_bias = Parameter(torch.zeros(1, 1, 1, 1))
-        self.seasonal_scale = Parameter(torch.ones(12))  # Monthly scaling
-        self.regional_bias = Parameter(torch.zeros(5))   # Province-specific bias
-        
-        # Standard batch norm parameters
-        self.weight = Parameter(torch.ones(num_features))
-        self.bias = Parameter(torch.zeros(num_features))
-        self.register_buffer('running_mean', torch.zeros(num_features))
-        self.register_buffer('running_var', torch.ones(num_features))
         self.eps = 1e-5
-        self.momentum = 0.1
         
     def forward(self, x: torch.Tensor, metadata: Optional[Any] = None) -> torch.Tensor:
         """
         Apply Rwanda-specific normalization
         
         Args:
-            x: Input tensor [B, C, H, W] or [B, C, T, H, W]
+            x: Input tensor [B, T, H, W] or similar
             metadata: Optional metadata containing time/location info
         """
-        # Standard batch normalization first
-        if self.training:
-            batch_mean = x.mean([0, 2, 3], keepdim=True)
-            batch_var = x.var([0, 2, 3], keepdim=True, unbiased=False)
-            
-            # Update running statistics
-            self.running_mean = (1 - self.momentum) * self.running_mean + self.momentum * batch_mean.squeeze()
-            self.running_var = (1 - self.momentum) * self.running_var + self.momentum * batch_var.squeeze()
-            
-            mean = batch_mean
-            var = batch_var
-        else:
-            mean = self.running_mean.view(1, -1, 1, 1)
-            var = self.running_var.view(1, -1, 1, 1)
+        # Instance normalization over spatial dimensions
+        mean = x.mean(dim=(-2, -1), keepdim=True)
+        var = x.var(dim=(-2, -1), keepdim=True)
         
         # Apply normalization
         x = (x - mean) / torch.sqrt(var + self.eps)
-        x = x * self.weight.view(1, -1, 1, 1) + self.bias.view(1, -1, 1, 1)
-        
-        # Apply Rwanda-specific corrections if metadata available
-        if metadata and hasattr(metadata, 'time'):
-            # Seasonal adjustment
-            month = metadata.time[0].month if isinstance(metadata.time, tuple) else metadata.time.month
-            seasonal_factor = self.seasonal_scale[month - 1]
-            x = x * seasonal_factor
-            
-        # Elevation adjustment (rough approximation)
-        x = x + self.elevation_bias
         
         return x
 
@@ -218,6 +183,23 @@ class RwandaAurora(BaseAurora):
             max_history_size=model_config['max_history_size'],
             timestep=model_config['timestep'],
             
+            # Surface stats for normalization of new variables
+            surf_stats={
+                'tp': (0.0, 1.0),
+                'sp': (100000.0, 1000.0),
+                '2d': (280.0, 10.0),
+                'tcc': (0.5, 0.5),
+                'skt': (280.0, 10.0),
+                'stl1': (280.0, 10.0),
+                'sdfor': (0.0, 1.0),
+                'cvl': (0.5, 0.5),
+                'cvh': (0.5, 0.5),
+                'al': (0.2, 0.1),
+                'anor': (0.0, 1.0),
+                'isor': (0.0, 1.0),
+                'slor': (0.0, 1.0),
+            },
+
             # Rwanda-specific features
             level_condition=model_config['level_condition'],
             dynamic_vars=model_config['dynamic_vars'],
@@ -252,12 +234,8 @@ class RwandaAurora(BaseAurora):
         self.regional_encoder = nn.Embedding(5, embed_dim)
         
         # Rwanda-specific normalization layers
-        self.rwanda_norm_surf = RwandaSpecificNormalization(
-            len(self.config.VARIABLES['surf_vars']), self.config
-        )
-        self.rwanda_norm_atmos = RwandaSpecificNormalization(
-            len(self.config.VARIABLES['atmos_vars']), self.config
-        )
+        self.rwanda_norm_surf = RwandaSpecificNormalization(self.config)
+        self.rwanda_norm_atmos = RwandaSpecificNormalization(self.config)
         
         # Precipitation-specific head (very important for Rwanda)
         if 'tp' in self.config.VARIABLES['surf_vars']:
@@ -304,7 +282,7 @@ class RwandaAurora(BaseAurora):
                     nn.init.xavier_normal_(module.weight)
                     nn.init.constant_(module.bias, 0)
     
-    def forward(self, batch: Batch) -> Batch:
+    def forward(self, batch: Batch, lead_time: Optional[timedelta] = None) -> Batch:
         """
         Forward pass with Rwanda-specific enhancements
         """
@@ -313,7 +291,7 @@ class RwandaAurora(BaseAurora):
         
         # Standard Aurora forward pass
         if AURORA_AVAILABLE:
-            output = super().forward(batch)
+            output = super().forward(batch, lead_time=lead_time)
         else:
             # Fallback implementation
             output = self._fallback_forward(batch)
@@ -468,6 +446,8 @@ class RwandaAuroraLightning(RwandaAurora):
         light_config.MODEL_CONFIG['encoder_depths'] = (2, 4, 2)  # Reduced depth
         light_config.MODEL_CONFIG['decoder_depths'] = (2, 4, 2)  # Reduced depth
         light_config.MODEL_CONFIG['num_heads'] = 8        # Reduced from 12
+        light_config.MODEL_CONFIG['encoder_num_heads'] = (4, 8, 16)
+        light_config.MODEL_CONFIG['decoder_num_heads'] = (16, 8, 4)
         
         super().__init__(light_config)
         
@@ -603,20 +583,124 @@ def load_model_checkpoint(filepath: str, model: Optional[nn.Module] = None) -> D
     print(f"Loaded checkpoint from epoch {checkpoint.get('epoch', 'unknown')}")
     return checkpoint
 
+class RwandaAirportAviationSystem:
+    """
+    Specialized system for providing aviation-focused weather forecasts for Rwanda's airports.
+    """
+
+    def __init__(self, model: RwandaAurora, config: RwandaConfig):
+        self.model = model
+        self.config = config
+        self.airports = {
+            name: info for name, info in config.RWANDA_FEATURES['stations'].items()
+            if info.get('type') == 'airport'
+        }
+
+    def get_airport_forecasts(self, batch: Batch) -> Dict[str, Dict[str, Any]]:
+        """
+        Generate weather forecasts for all registered airports.
+        """
+        # Run model to get full field predictions
+        with torch.no_grad():
+            output_batch = self.model(batch)
+
+        forecasts = {}
+        for name, info in self.airports.items():
+            forecasts[name] = self._extract_point_forecast(output_batch, info)
+
+        return forecasts
+
+    def _extract_point_forecast(self, batch: Batch, location: Dict[str, float]) -> Dict[str, Any]:
+        """
+        Extract point values from the gridded forecast using bilinear interpolation.
+        """
+        lat, lon = location['lat'], location['lon']
+
+        # Get grid coordinates
+        lats = batch.metadata.lat
+        lons = batch.metadata.lon
+
+        # Simple nearest-neighbor for now, could be improved to bilinear
+        lat_idx = torch.argmin(torch.abs(lats - lat)).item()
+        lon_idx = torch.argmin(torch.abs(lons - lon)).item()
+
+        results = {
+            'metadata': {
+                'name': location.get('name', 'Unknown'),
+                'icao': location.get('icao', 'N/A'),
+                'elevation': location['elevation'],
+                'target_time': batch.metadata.time[0]
+            },
+            'weather': {}
+        }
+
+        # Extract surface variables
+        for var_name, data in batch.surf_vars.items():
+            # Shape: [B, T, H, W] -> get first step of first batch
+            results['weather'][var_name] = data[0, 0, lat_idx, lon_idx].item()
+
+        # Add aviation specific risk assessments
+        results['risks'] = self._calculate_aviation_risks(results['weather'])
+
+        return results
+
+    def _calculate_aviation_risks(self, weather: Dict[str, float]) -> Dict[str, str]:
+        """
+        Calculate aviation-specific risks based on weather conditions.
+        """
+        risks = {}
+
+        # Crosswind risk (simplified as we don't have runway headings here)
+        wind_speed = 0
+        if '10u' in weather and '10v' in weather:
+            wind_speed = math.sqrt(weather['10u']**2 + weather['10v']**2)
+
+        if wind_speed > 15: # > 30 knots
+            risks['wind'] = 'HIGH'
+        elif wind_speed > 10: # > 20 knots
+            risks['wind'] = 'MODERATE'
+        else:
+            risks['wind'] = 'LOW'
+
+        # Visibility risk (proxy using dewpoint spread and precipitation)
+        visibility_proxy = 10.0 # Standard Good
+        if '2t' in weather and '2d' in weather:
+            spread = weather['2t'] - weather['2d']
+            if spread < 2:
+                visibility_proxy = 1.0 # Fog likely
+
+        if weather.get('tp', 0) > 5: # Heavy rain
+            visibility_proxy = min(visibility_proxy, 2.0)
+
+        if visibility_proxy < 2:
+            risks['visibility'] = 'HIGH'
+        elif visibility_proxy < 5:
+            risks['visibility'] = 'MODERATE'
+        else:
+            risks['visibility'] = 'LOW'
+
+        # Thunderstorm risk (proxy using vertical velocity if available)
+        if weather.get('w', 0) > 0.5:
+            risks['thunderstorm'] = 'HIGH'
+        else:
+            risks['thunderstorm'] = 'LOW'
+
+        return risks
+
 if __name__ == "__main__":
     # Test model creation
     config = RwandaConfig()
-    
+
     # Create standard model
     model = create_rwanda_model(config, model_type='lightning', pretrained=False)
-    
+
     total_params = sum(p.numel() for p in model.parameters())
     print(f"Model parameters: {total_params:,}")
-    
+
     # Get device from model parameters
     device = next(model.parameters()).device
     print(f"Model device: {device}")
-    
+
     if torch.cuda.is_available():
         model = model.cuda()
         print(f"Model moved to CUDA")
