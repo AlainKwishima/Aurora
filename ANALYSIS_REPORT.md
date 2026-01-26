@@ -1,5 +1,8 @@
 # Aurora: A Foundation Model for the Earth System - Professional Analysis
 
+> [!TIP]
+> For a detailed user guide and architectural deep-dive, see the [Comprehensive Documentation](AURORA_COMPREHENSIVE_DOCS.md).
+
 ## 1. Executive Summary
 
 Aurora is a state-of-the-art foundation model for Earth system forecasting, covering weather, air pollution, and ocean waves. The repository is exceptionally well-structured, following professional standards for research and production-grade machine learning software. It utilizes modern Python tooling (`hatch`, `ruff`, `pytest`) and provides a flexible architecture for domain-specific specialization.

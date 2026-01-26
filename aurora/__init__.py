@@ -3,6 +3,7 @@
 from aurora.batch import Batch, Metadata
 from aurora.model.aurora import (
     Aurora,
+    AuroraEnsemble,
     Aurora10h,
     Aurora12hPretrained,
     AuroraAirPollution,
@@ -12,11 +13,12 @@ from aurora.model.aurora import (
     AuroraSmallPretrained,
     AuroraWave,
 )
-from aurora.rollout import rollout
+from aurora.rollout import ensemble_rollout, rollout
 from aurora.tracker import Tracker
 
 __all__ = [
     "Aurora",
+    "AuroraEnsemble",
     "AuroraPretrained",
     "AuroraSmallPretrained",
     "AuroraSmall",
@@ -28,5 +30,6 @@ __all__ = [
     "Batch",
     "Metadata",
     "rollout",
+    "ensemble_rollout",
     "Tracker",
 ]

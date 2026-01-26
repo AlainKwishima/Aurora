@@ -39,26 +39,13 @@ from .config import RwandaConfig
 
 class RwandaSpecificNormalization(nn.Module):
     """
-    Rwanda-specific normalization layer accounting for local climate patterns
+    Rwanda-specific normalization layer accounting for local climate patterns.
+    Currently implements instance normalization for robustness across regions.
     """
-    
-    def __init__(self, num_features: int, config: RwandaConfig):
+    def __init__(self, config: RwandaConfig):
         super().__init__()
         self.config = config
-        self.num_features = num_features
-        
-        # Learnable parameters for Rwanda-specific normalization
-        self.elevation_bias = Parameter(torch.zeros(1, 1, 1, 1))
-        self.seasonal_scale = Parameter(torch.ones(12))  # Monthly scaling
-        self.regional_bias = Parameter(torch.zeros(5))   # Province-specific bias
-        
-        # Standard batch norm parameters
-        self.weight = Parameter(torch.ones(num_features))
-        self.bias = Parameter(torch.zeros(num_features))
-        self.register_buffer('running_mean', torch.zeros(num_features))
-        self.register_buffer('running_var', torch.ones(num_features))
         self.eps = 1e-5
-        self.momentum = 0.1
         
     def forward(self, x: torch.Tensor, metadata: Optional[Any] = None) -> torch.Tensor:
         """
@@ -68,22 +55,12 @@ class RwandaSpecificNormalization(nn.Module):
             x: Input tensor [B, T, H, W] or similar
             metadata: Optional metadata containing time/location info
         """
-        # Simple instance normalization for robustness
+        # Instance normalization over spatial dimensions
         mean = x.mean(dim=(-2, -1), keepdim=True)
         var = x.var(dim=(-2, -1), keepdim=True)
         
         # Apply normalization
         x = (x - mean) / torch.sqrt(var + self.eps)
-        
-        # Apply Rwanda-specific corrections if metadata available
-        if metadata and hasattr(metadata, 'time'):
-            # Seasonal adjustment
-            month = metadata.time[0].month if isinstance(metadata.time, tuple) else metadata.time.month
-            seasonal_factor = self.seasonal_scale[month - 1]
-            x = x * seasonal_factor
-            
-        # Elevation adjustment (rough approximation)
-        x = x + self.elevation_bias
         
         return x
 
@@ -257,12 +234,8 @@ class RwandaAurora(BaseAurora):
         self.regional_encoder = nn.Embedding(5, embed_dim)
         
         # Rwanda-specific normalization layers
-        self.rwanda_norm_surf = RwandaSpecificNormalization(
-            len(self.config.VARIABLES['surf_vars']), self.config
-        )
-        self.rwanda_norm_atmos = RwandaSpecificNormalization(
-            len(self.config.VARIABLES['atmos_vars']), self.config
-        )
+        self.rwanda_norm_surf = RwandaSpecificNormalization(self.config)
+        self.rwanda_norm_atmos = RwandaSpecificNormalization(self.config)
         
         # Precipitation-specific head (very important for Rwanda)
         if 'tp' in self.config.VARIABLES['surf_vars']:
@@ -309,7 +282,7 @@ class RwandaAurora(BaseAurora):
                     nn.init.xavier_normal_(module.weight)
                     nn.init.constant_(module.bias, 0)
     
-    def forward(self, batch: Batch) -> Batch:
+    def forward(self, batch: Batch, lead_time: Optional[timedelta] = None) -> Batch:
         """
         Forward pass with Rwanda-specific enhancements
         """
@@ -318,7 +291,7 @@ class RwandaAurora(BaseAurora):
         
         # Standard Aurora forward pass
         if AURORA_AVAILABLE:
-            output = super().forward(batch)
+            output = super().forward(batch, lead_time=lead_time)
         else:
             # Fallback implementation
             output = self._fallback_forward(batch)
@@ -610,24 +583,6 @@ def load_model_checkpoint(filepath: str, model: Optional[nn.Module] = None) -> D
     print(f"Loaded checkpoint from epoch {checkpoint.get('epoch', 'unknown')}")
     return checkpoint
 
-if __name__ == "__main__":
-    # Test model creation
-    config = RwandaConfig()
-    
-    # Create standard model
-    model = create_rwanda_model(config, model_type='lightning', pretrained=False)
-    
-    total_params = sum(p.numel() for p in model.parameters())
-    print(f"Model parameters: {total_params:,}")
-    
-    # Get device from model parameters
-    device = next(model.parameters()).device
-    print(f"Model device: {device}")
-    
-    if torch.cuda.is_available():
-        model = model.cuda()
-        print(f"Model moved to CUDA")
-
 class RwandaAirportAviationSystem:
     """
     Specialized system for providing aviation-focused weather forecasts for Rwanda's airports.
@@ -731,3 +686,21 @@ class RwandaAirportAviationSystem:
             risks['thunderstorm'] = 'LOW'
 
         return risks
+
+if __name__ == "__main__":
+    # Test model creation
+    config = RwandaConfig()
+
+    # Create standard model
+    model = create_rwanda_model(config, model_type='lightning', pretrained=False)
+
+    total_params = sum(p.numel() for p in model.parameters())
+    print(f"Model parameters: {total_params:,}")
+
+    # Get device from model parameters
+    device = next(model.parameters()).device
+    print(f"Model device: {device}")
+
+    if torch.cuda.is_available():
+        model = model.cuda()
+        print(f"Model moved to CUDA")

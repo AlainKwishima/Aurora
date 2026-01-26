@@ -43,6 +43,8 @@ def rollout(model: Aurora, batch: Batch, steps: int) -> Generator[Batch, None, N
                 for k, v in pred.surf_vars.items()
             },
             atmos_vars={
+            print(f"DEBUG: cat {k} shapes: {batch.surf_vars[k][:, 1:].shape} and {v.shape}")
+            # print(f"DEBUG: cat {k} shapes: {batch.surf_vars[k][:, 1:].shape} and {v.shape}")
                 k: torch.cat([batch.atmos_vars[k][:, 1:], v], dim=1)
                 for k, v in pred.atmos_vars.items()
             },

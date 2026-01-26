@@ -85,6 +85,7 @@ class Aurora(torch.nn.Module):
         lora_steps: int = 40,
         lora_mode: LoRAMode = "single",
         surf_stats: Optional[dict[str, tuple[float, float]]] = None,
+        autocast: bool = False,
         bf16_mode: bool = False,
         level_condition: Optional[tuple[int | float, ...]] = None,
         dynamic_vars: bool = False,
@@ -254,6 +255,13 @@ class Aurora(torch.nn.Module):
             separate_perceiver=separate_perceiver,
             modulation_heads=modulation_heads,
         )
+
+        if autocast and not bf16_mode:
+            warnings.warn(
+                "The argument `autocast` no longer does anything due to limited utility. "
+                "Consider instead using `bf16_mode`.",
+                stacklevel=2,
+            )
 
         self.bf16_mode = bf16_mode
 
@@ -942,3 +950,61 @@ class AuroraWave(Aurora):
                 del pred.surf_vars[f"{name}_density"]
 
         return pred
+
+class AuroraEnsemble(torch.nn.Module):
+    """Ensemble of Aurora models for improved predictions and uncertainty estimation."""
+
+    def __init__(self, models: list[Aurora], weights: Optional[list[float]] = None):
+        """Initialise.
+
+        Args:
+            models (list[:class:`Aurora`]): List of Aurora model instances.
+            weights (list[float], optional): Weights for combining model outputs.
+                Defaults to equal weights.
+        """
+        super().__init__()
+        self.models = torch.nn.ModuleList(models)
+        self.weights = torch.nn.Parameter(
+            torch.tensor(weights or [1.0 / len(models)] * len(models), dtype=torch.float32),
+            requires_grad=False
+        )
+
+    def forward(self, batch: Batch, lead_time: Optional[timedelta] = None) -> Batch:
+        """Forward pass through the ensemble.
+
+        Args:
+            batch (:class:`Batch`): Batch to run the model on.
+            lead_time (timedelta, optional): Lead time.
+
+        Returns:
+            :class:`Batch`: Ensemble-averaged prediction.
+        """
+        outputs = [model(batch, lead_time=lead_time) for model in self.models]
+
+        # Use the first output as a template for the combined batch.
+        combined = outputs[0]
+
+        # Determine device safely
+        if combined.surf_vars:
+            device = next(iter(combined.surf_vars.values())).device
+        elif combined.atmos_vars:
+            device = next(iter(combined.atmos_vars.values())).device
+        else:
+            # Fallback if no variables are present
+            return combined
+
+        weights = self.weights.to(device)
+
+        # Weighted average for surface variables.
+        for name in combined.surf_vars:
+            combined.surf_vars[name] = sum(
+                w * out.surf_vars[name] for w, out in zip(weights, outputs)
+            )
+
+        # Weighted average for atmospheric variables.
+        for name in combined.atmos_vars:
+            combined.atmos_vars[name] = sum(
+                w * out.atmos_vars[name] for w, out in zip(weights, outputs)
+            )
+
+        return combined
